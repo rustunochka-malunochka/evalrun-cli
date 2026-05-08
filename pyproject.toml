@@ -1,0 +1,15 @@
+[project]
+name = 'evalrun-cli'
+version = '0.1.0'
+description = 'Run prompt cases against a deterministic local stub and score exact matches.'
+readme = 'README.md'
+requires-python = '>=3.11'
+license = { text = 'MIT' }
+authors = [{ name = 'rustunochka-malunochka' }]
+dependencies = []
+
+[project.scripts]
+evalrun = 'evalrun.cli:main'
+
+[tool.setuptools.packages.find]
+include = ['evalrun*']
