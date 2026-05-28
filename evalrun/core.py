@@ -1,8 +1,10 @@
-'''Core data model, case loading, and scoring for evalrun.'''
+'''Core data model, case loading, scoring, and persistence for evalrun.'''
 from __future__ import annotations
 
 import configparser
+import sqlite3
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Mapping
 
@@ -128,3 +130,53 @@ def summarize(results: list[Result]) -> dict[str, int | float]:
         'failed': total - passed,
         'score': round(passed / total, 4) if total else 0.0,
     }
+
+
+def save_run(
+    db_path: Path,
+    suite: Path,
+    scorer: str,
+    results: list[Result],
+) -> int:
+    '''Persist a run and its per-case results, returning the run id.'''
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    created_at = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    summary = summarize(results)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute(
+            '''
+            CREATE TABLE IF NOT EXISTS runs (
+                id INTEGER PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                suite TEXT NOT NULL,
+                scorer TEXT NOT NULL,
+                total INTEGER NOT NULL,
+                passed INTEGER NOT NULL
+            )
+            '''
+        )
+        connection.execute(
+            '''
+            CREATE TABLE IF NOT EXISTS results (
+                run_id INTEGER NOT NULL,
+                case_name TEXT NOT NULL,
+                passed INTEGER NOT NULL,
+                expected TEXT NOT NULL,
+                actual TEXT NOT NULL,
+                FOREIGN KEY (run_id) REFERENCES runs(id)
+            )
+            '''
+        )
+        cursor = connection.execute(
+            'INSERT INTO runs (created_at, suite, scorer, total, passed) VALUES (?, ?, ?, ?, ?)',
+            (created_at, str(suite), scorer, summary['total'], summary['passed']),
+        )
+        run_id = int(cursor.lastrowid)
+        connection.executemany(
+            'INSERT INTO results (run_id, case_name, passed, expected, actual) VALUES (?, ?, ?, ?, ?)',
+            [
+                (run_id, result.case_name, int(result.passed), result.expected, result.actual)
+                for result in results
+            ],
+        )
+    return run_id
